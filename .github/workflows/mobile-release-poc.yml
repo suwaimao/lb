@@ -73,13 +73,13 @@ jobs:
             '{tag_name:$tag,name:("Mobile POC "+$version),body:"Automated MPK delivery proof of concept.",target_commitish:$sha,release_status:"pre"}')"
           curl --fail-with-body --silent --show-error \
             -X POST "https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb/releases" \
-            -H "Authorization: Bearer $ATOMGIT_TOKEN" \
+            --get --data-urlencode "access_token=$ATOMGIT_TOKEN" \
             -H "Content-Type: application/json" -H "Accept: application/json" \
             -d "$CREATE_JSON" > release.json
 
           UPLOAD_JSON="$(curl --fail-with-body --silent --show-error \
             -G "https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb/releases/$TAG/upload_url" \
-            -H "Authorization: Bearer $ATOMGIT_TOKEN" \
+            --data-urlencode "access_token=$ATOMGIT_TOKEN" \
             --data-urlencode "file_name=$FILE_NAME")"
           UPLOAD_URL="$(echo "$UPLOAD_JSON" | jq -r '.url')"
           test -n "$UPLOAD_URL" && test "$UPLOAD_URL" != "null"
@@ -95,7 +95,7 @@ jobs:
           CHECKSUM_NAME="$(basename "$SHA_FILE")"
           CHECKSUM_JSON="$(curl --fail-with-body --silent --show-error \
             -G "https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb/releases/$TAG/upload_url" \
-            -H "Authorization: Bearer $ATOMGIT_TOKEN" \
+            --data-urlencode "access_token=$ATOMGIT_TOKEN" \
             --data-urlencode "file_name=$CHECKSUM_NAME")"
           CHECKSUM_URL="$(echo "$CHECKSUM_JSON" | jq -r '.url')"
           echo "$CHECKSUM_JSON" | jq -r '.headers | to_entries[] | "\(.key): \(.value)"' > checksum-headers.txt
