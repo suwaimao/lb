@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "poc.tap-counter",
+  "name": "Tap Counter POC",
+  "version": "0.1.0",
+  "runtime": "webview",
+  "entry": "index.html",
+  "orientation": "portrait",
+  "permissions": [],
+  "files": {
+    "index.html": "sha256:generated-at-build"
+  }
+}
