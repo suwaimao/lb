@@ -71,9 +71,9 @@ jobs:
 
           CREATE_JSON="$(jq -n --arg tag "$TAG" --arg sha "$GITHUB_SHA" --arg version "$VERSION" \
             '{tag_name:$tag,name:("Mobile POC "+$version),body:"Automated MPK delivery proof of concept.",target_commitish:$sha,release_status:"pre"}')"
+          TOKEN_QS="$(python3 -c 'import os,urllib.parse; print(urllib.parse.urlencode({"access_token":os.environ["ATOMGIT_TOKEN"]}))')"
           curl --fail-with-body --silent --show-error \
-            -X POST "https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb/releases" \
-            --get --data-urlencode "access_token=$ATOMGIT_TOKEN" \
+            -X POST "https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb/releases?$TOKEN_QS" \
             -H "Content-Type: application/json" -H "Accept: application/json" \
             -d "$CREATE_JSON" > release.json
 
