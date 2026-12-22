@@ -1,32 +1,10 @@
-# Mobile release pipeline POC
+# 手机端 MPK 发布验证
 
-This proof of concept validates the phone-first delivery path:
+只在 GitHub 的 poc/atomgit-mobile-pipeline 分支运行。修改本目录 game 下的游戏、package.py 或 mobile-release-poc.yml 并推送后会自动发布测试版本。仅更新文档不会发布。不要提交令牌。
 
-1. GitHub Actions packages a tiny web game as an MPK (ZIP) file.
-2. The workflow validates the manifest and computes SHA-256.
-3. The artifact is retained as a GitHub Actions artifact for inspection.
-4. On a manually dispatched run with `publish_atomgit=true`, the workflow creates an AtomGit Release and uploads the MPK attachment.
-5. The Android client can discover the latest public release and download the attachment anonymously.
+1. 构建计数器 MPK 和 SHA-256 文件，上传 GitHub Actions Artifact。
+2. 使用仓库 Secret ATOMGIT_TOKEN 查询 Tsukumokawamomo/lb。仅当分支列表为空且默认分支名为 main 时创建 MOBILE_POC.md 作为初始提交。
+3. 在 AtomGit 自己的默认分支上创建测试预发布，上传两个附件。标签包含 GitHub Run ID 和尝试次数。失败时可能残留不完整的预发布。
+4. 逐个匿名回下载并与构建文件逐字节比较。私有库匿名失败时再进行授权下载诊断。匿名失败仍标记为失败。
 
-## Required GitHub repository secret
-
-Add `ATOMGIT_TOKEN` in **Settings → Secrets and variables → Actions**. Use a narrowly scoped AtomGit personal access token with permission to create releases and upload release assets to `Tsukumokawamomo/lb`.
-
-Never put this token in source code, workflow inputs, or the Android app.
-
-## Run
-
-- A push to this POC branch runs package validation and uploads a GitHub Actions artifact.
-- To test AtomGit publishing, open **Actions → Mobile Release POC → Run workflow**, set `publish_atomgit` to `true`, and run it after adding the secret.
-
-The AtomGit publish step is deliberately manual so an ordinary code push cannot publish publicly by accident.
-
-## MPK contract
-
-An MPK is currently a ZIP archive containing:
-
-- `manifest.json`
-- `index.html`
-- `assets/*`
-
-This POC is a transport/build validation, not yet the Android host app. The client should verify the downloaded MPK SHA-256 against the release manifest before installing it.
+验证记录见 PIPELINE_STATUS.md。此流程未实现签名、手机端版本发现或安装。不要把发布令牌放进 APK。
