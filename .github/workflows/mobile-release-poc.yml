@@ -87,11 +87,16 @@ jobs:
               repo = api()
               branch = repo.get('default_branch')
               print('Branch', branch, 'empty', repo.get('empty_repo'), 'private', repo.get('private'))
-              print('Branch count', len(api('/branches')))
+              branches = api('/branches')
+              if branches == [] and branch == 'main':
+                  import base64
+                  api('/contents/MOBILE_POC.md', dict(branch=branch, message='Initialize mobile release test',
+                      content=base64.b64encode(b'# Tap Counter MPK test channel\n').decode()))
+                  time.sleep(3)
               if not branch:
                   sys.exit('AtomGit requires an initialized branch')
               api('/releases', dict(tag_name=tag, name='Tap Counter POC '+tag,
-                  body='Test MPK from '+os.environ['GITHUB_SHA'], release_status='pre'))
+                  body='Test MPK from '+os.environ['GITHUB_SHA'], target_commitish=branch, release_status='pre'))
               path = '/releases/'+tag
               files = [pkg, pathlib.Path(str(pkg)+'.sha256')]
               for f in files:
@@ -103,9 +108,10 @@ jobs:
                   print('PUT', f.name, r.status_code)
                   if not 200 <= r.status_code < 300:
                       sys.exit('Upload failed')
+              blocked = False
               for f in files:
                   url = base+path+'/attach_files/'+f.name+'/download'
-                  for delay in (0, 3, 8):
+                  for delay in (0, 3):
                       time.sleep(delay)
                       r = requests.get(url, timeout=20)
                       print('Anonymous GET', f.name, r.status_code, len(r.content))
@@ -113,7 +119,18 @@ jobs:
                           print('Verified', url, hashlib.sha256(r.content).hexdigest())
                           break
                   else:
-                      sys.exit('Anonymous download or content mismatch')
+                      if not repo.get('private'):
+                          sys.exit('Anonymous download or content mismatch')
+                      r = requests.get(url, params={'access_token': token}, timeout=20, allow_redirects=False)
+                      if r.is_redirect and r.headers['Location'].startswith('https://') and token not in r.headers['Location']:
+                          r = requests.get(r.headers['Location'], timeout=20)
+                      print('Private GET', f.name, r.status_code, len(r.content))
+                      if r.status_code != 200 or r.content != f.read_bytes():
+                          sys.exit('Private download or content mismatch')
+                      print('Private verified', f.name, hashlib.sha256(r.content).hexdigest())
+                      blocked = True
+              if blocked:
+                  sys.exit('Private roundtrip verified but anonymous download unavailable')
           except Exception as e:
               sys.exit('Release check failed: '+type(e).__name__)
           PY
