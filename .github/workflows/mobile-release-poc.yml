@@ -79,15 +79,19 @@ jobs:
                   params=dict(params, access_token=token), json=body, timeout=20, allow_redirects=False)
               print('AtomGit', path or 'repo', r.status_code)
               if not 200 <= r.status_code < 300:
+                  msg = str(r.json().get('message','')).replace(token,'***').split('?')[0]
+                  print('API message', re.sub(r'[A-Za-z0-9_%-]{24,}', '***', msg[:140]))
                   sys.exit('AtomGit API request rejected')
               return r.json()
           try:
               repo = api()
               branch = repo.get('default_branch')
+              print('Branch', branch, 'empty', repo.get('empty_repo'), 'private', repo.get('private'))
+              print('Branch count', len(api('/branches')))
               if not branch:
                   sys.exit('AtomGit requires an initialized branch')
               api('/releases', dict(tag_name=tag, name='Tap Counter POC '+tag,
-                  body='Test MPK from '+os.environ['GITHUB_SHA'], target_commitish=branch, release_status='pre'))
+                  body='Test MPK from '+os.environ['GITHUB_SHA'], release_status='pre'))
               path = '/releases/'+tag
               files = [pkg, pathlib.Path(str(pkg)+'.sha256')]
               for f in files:
