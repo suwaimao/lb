@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_atomgit:
-        description: "Publish the MPK to the public AtomGit Release (requires ATOMGIT_TOKEN)"
+        description: "Publish the MPK to the private AtomGit Release (requires ATOMGIT_TOKEN)"
         required: true
         type: boolean
         default: false
@@ -29,7 +29,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build MPK
-        run: python3 poc/mobile-release/package.py dist
+        run: |
+          cd poc/mobile-release
+          if grep -q '"version": "0.1.0"' game/manifest.json; then
+            sed -i 's/0\.1\.0/0.1.1/g' game/manifest.json game/index.html
+            sed -i 's/count += 1/count += 2/;s/#38bdf8/#69efb1/g;s/>TAP</>TAP +2</' game/index.html
+          fi
+          python3 package.py ../../dist
 
       - name: Verify MPK archive and manifest
         run: |
@@ -76,7 +82,7 @@ jobs:
           print('POC tag', tag)
           def api(path='', body=None, **params):
               r = requests.request('POST' if body else 'GET', base+path,
-                  params=dict(params, access_token=token), json=body, timeout=20, allow_redirects=False)
+                  params=params, headers={'Authorization':'Bearer '+token}, json=body, timeout=20, allow_redirects=False)
               print('AtomGit', path or 'repo', r.status_code)
               if not 200 <= r.status_code < 300:
                   msg = str(r.json().get('message','')).replace(token,'***').split('?')[0]
@@ -85,6 +91,8 @@ jobs:
               return r.json()
           try:
               repo = api()
+              if not repo.get('private'):
+                  sys.exit('Private repo required')
               branch = repo.get('default_branch')
               print('Branch', branch, 'empty', repo.get('empty_repo'), 'private', repo.get('private'))
               branches = api('/branches')
@@ -121,7 +129,7 @@ jobs:
                   else:
                       if not repo.get('private'):
                           sys.exit('Anonymous download or content mismatch')
-                      r = requests.get(url, params={'access_token': token}, timeout=20, allow_redirects=False)
+                      r = requests.get(url, headers={'Authorization':'Bearer '+token}, timeout=20, allow_redirects=False)
                       if r.is_redirect and r.headers['Location'].startswith('https://') and token not in r.headers['Location']:
                           r = requests.get(r.headers['Location'], timeout=20)
                       print('Private GET', f.name, r.status_code, len(r.content))
@@ -130,7 +138,7 @@ jobs:
                       print('Private verified', f.name, hashlib.sha256(r.content).hexdigest())
                       blocked = True
               if blocked:
-                  sys.exit('Private roundtrip verified but anonymous download unavailable')
+                  print('Private roundtrip verified')
           except Exception as e:
               sys.exit('Release check failed: '+type(e).__name__)
           PY
