@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "lb.home",
+  "name": "LB 桌面",
+  "version": "0.1.1",
+  "runtime": "webview",
+  "entry": "index.html",
+  "orientation": "portrait",
+  "permissions": []
+}

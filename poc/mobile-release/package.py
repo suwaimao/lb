@@ -7,11 +7,16 @@ import sys
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parent
-game = root / "game"
+target = sys.argv[2] if len(sys.argv) > 2 else 'game'
+app_id = {'home':'lb.home', 'game':'poc.tap-counter', 'clock':'lb.clock'}[target]
+game = root / target
 out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "dist")
 out.mkdir(parents=True, exist_ok=True)
 manifest_path = game / "manifest.json"
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+if manifest['id'] != app_id:
+    sys.exit('App ID mismatch')
 
 payload_files = sorted(p for p in game.rglob("*") if p.is_file() and p.name != "manifest.json")
 file_hashes = {

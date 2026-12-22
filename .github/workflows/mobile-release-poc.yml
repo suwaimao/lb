@@ -6,10 +6,16 @@ on:
       - poc/atomgit-mobile-pipeline
     paths:
       - "poc/mobile-release/game/**"
-      - "poc/mobile-release/package.py"
+      - "poc/mobile-release/home/**"
+      - "poc/mobile-release/clock/**"
       - ".github/workflows/mobile-release-poc.yml"
   workflow_dispatch:
     inputs:
+      app:
+        type: choice
+        options: [home, game, clock]
+        default: home
+        required: true
       publish_atomgit:
         description: "Publish the MPK to the private AtomGit Release (requires ATOMGIT_TOKEN)"
         required: true
@@ -20,8 +26,42 @@ permissions:
   contents: read
 
 jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.targets.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: targets
+        env:
+          BEFORE: ${{ github.event.before }}
+          TARGET: ${{ inputs.app }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          apps = ['home', 'game', 'clock']
+          if os.environ['GITHUB_EVENT_NAME'] == 'push':
+              changes = subprocess.check_output(['git','diff','--name-only','-z',os.environ['BEFORE'],os.environ['GITHUB_SHA']]).split(b'\0')
+              chosen = [a for a in apps if any(p.startswith(('poc/mobile-release/'+a+'/').encode()) for p in changes)]
+          else:
+              chosen = [os.environ['TARGET']]
+              assert chosen[0] in apps
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              print('apps='+json.dumps(chosen),file=out)
+          PY
+
   build-and-verify:
-    if: github.repository == 'suwaimao/lb' && github.ref == 'refs/heads/poc/atomgit-mobile-pipeline'
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.select.outputs.apps) }}
+    env:
+      APP: ${{ matrix.app }}
+    if: needs.select.outputs.apps != '[]' && github.repository == 'suwaimao/lb' && github.ref == 'refs/heads/poc/atomgit-mobile-pipeline'
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
@@ -31,7 +71,7 @@ jobs:
       - name: Build MPK
         run: |
           cd poc/mobile-release
-          python3 package.py ../../dist
+          python3 package.py ../../dist "$APP"
 
       - name: Verify MPK archive and manifest
         run: |
@@ -43,8 +83,11 @@ jobs:
           with zipfile.ZipFile(package) as z:
               assert z.testzip() is None, "ZIP integrity check failed"
               manifest = json.loads(z.read("manifest.json"))
-              assert manifest["id"] == "poc.tap-counter"
-              assert "index.html" in z.namelist()
+              assert manifest["id"] in ("poc.tap-counter","lb.home","lb.clock")
+              assert z.namelist() == ['manifest.json','index.html']
+              assert manifest['entry'] == 'index.html'
+              assert len(z.read('manifest.json')) <= 4096 and len(z.read('index.html')) <= 524288
+              assert hashlib.sha256(z.read('index.html')).hexdigest() == manifest['files']['index.html']
           digest = hashlib.sha256(package.read_bytes()).hexdigest()
           expected = package.with_suffix(package.suffix + ".sha256").read_text().split()[0]
           assert digest == expected, "SHA-256 mismatch"
@@ -54,12 +97,12 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mobile-release-poc
+          name: mobile-release-${{ matrix.app }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish test package and verify anonymous downloads
+      - name: Publish and verify AtomGit downloads and discovery
         if: github.event_name == 'push' || inputs.publish_atomgit
         env:
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
@@ -72,9 +115,9 @@ jobs:
           if not token:
               sys.exit('Missing ATOMGIT_TOKEN')
           pkg, = pathlib.Path('dist').glob('*.mpk')
-          if not re.fullmatch(r'poc\.tap-counter-\d+\.\d+\.\d+\.mpk', pkg.name):
+          if not re.fullmatch(r'(?:poc\.tap-counter|lb\.home|lb\.clock)-\d+\.\d+\.\d+\.mpk', pkg.name):
               sys.exit('Unexpected package')
-          tag = 'mobile-poc-' + os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT']
+          tag = 'mobile-poc-' + os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT'] + {'home':'1','game':'2','clock':'3'}[os.environ['APP']]
           print('POC tag', tag)
           def api(path='', body=None, **params):
               r = requests.request('POST' if body else 'GET', base+path,

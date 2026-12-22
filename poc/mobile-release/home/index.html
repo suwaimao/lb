@@ -1,0 +1,118 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+body{margin:0;background:#101827;color:#f4f8ff;font:16px system-ui;overscroll-behavior:none}
+body:before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse at 5% 0%,#203e45,transparent 69%),linear-gradient(165deg,#172639,#101827 75%)}
+button{font:inherit;color:inherit;border:0;background:#263648;cursor:pointer;border-radius:16px;padding:15px;text-align:left}
+button:active{filter:brightness(.85)}
+#grid{position:relative;margin:8px 10px 76px;min-height:calc(100vh - 84px);touch-action:pan-y}
+.tile{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0;overflow:hidden;border-radius:20px;box-shadow:0 6px 16px #07132130;background:#293b50;font-weight:600}
+.clock{background:#b2f6d9;color:#103d38}
+.tile b{font:550 min(10vw,5vh) system-ui;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
+.tile small{font-size:12px;font-weight:500;margin-top:4px}
+.tile svg{width:min(10vw,5vh);height:min(10vw,5vh)}
+.wide{flex-direction:row;gap:7vw}.wide b{font-size:min(13vw,8vh)}
+#plus{position:fixed;right:18px;bottom:10px;width:54px;height:54px;background:#94f1ca;color:#133a34;border-radius:50%;padding:0;box-shadow:0 7px 22px #06152366;display:grid;place-items:center}
+#veil{position:fixed;inset:0;background:#02091699;z-index:4;display:flex;align-items:flex-end}
+#veil[hidden],#trash[hidden]{display:none}
+#panel{background:#172438;width:100%;padding:22px 20px 30px;max-height:90vh;overflow:auto;border-radius:26px 26px 0 0}
+#panel.nav{height:100%;max-height:none;width:80%;max-width:340px;border-radius:0 24px 24px 0}
+h2{margin:6px 0 20px;font-size:23px}h3{font-size:14px;color:#afc4d8;margin:22px 0 8px}
+#panel button{display:block;margin:8px 0;width:100%}
+#panel button span{float:right;color:#a1e7d1;font-size:14px}
+#panel .close{width:auto;float:right;margin:0;padding:7px 12px}
+#trash{position:fixed;bottom:12px;left:25%;width:50%;background:#783d48;padding:12px;text-align:center;border-radius:25px}
+.dragging #plus{display:none}.dragging #grid{background-image:radial-gradient(#abc4cb66 1.4px,transparent 2px)}
+.moving{opacity:.85;z-index:3;outline:2px solid #fff}
+</style>
+<div id=grid></div><button id=plus aria-label="添加小组件"><svg width=28 height=28 viewBox="0 0 28 28"><path d="M4 14H24M14 4V24" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></button>
+<div id=trash hidden>拖到这里移除</div><div id=veil hidden><section id=panel></section></div>
+<script>
+const $=id=>document.getElementById(id),grid=$('grid'),veil=$('veil'),panel=$('panel')
+const types={clock:{title:'时钟',sizes:[[2,1],[4,1],[2,2]]},tap:{title:'点击计数',sizes:[[1,1],[2,1]]}}
+let tiles=[],xstep,ystep,gesture,timer
+try{tiles=JSON.parse(localStorage.getItem('layout1')||'[]');if(!Array.isArray(tiles))tiles=[]}catch(e){}
+function save(){localStorage.setItem('layout1',JSON.stringify(tiles));render()}
+function free(t,x,y){return x>=0&&x+t.w<=4&&y>=0&&!tiles.some(o=>o!==t&&x<o.x+o.w&&x+t.w>o.x&&y<o.y+o.h&&y+t.h>o.y)}
+function place(t){for(let i=0;;i++)if(free(t,i%4,Math.floor(i/4))){t.x=i%4;t.y=Math.floor(i/4);return}}
+function update(){let d=new Date();for(let b of grid.querySelectorAll('b'))b.textContent=d.toTimeString().slice(0,5)
+for(let s of grid.querySelectorAll('.clock small'))s.textContent=d.toLocaleDateString('zh-CN',{month:'short',day:'numeric',weekday:'short'})}
+function render(){
+ xstep=grid.clientWidth/4;ystep=(innerHeight-84)/6
+ grid.style.backgroundSize=xstep+'px '+ystep+'px'
+ grid.style.height=(Math.max(6,...tiles.map(t=>t.y+t.h))*ystep)+'px';grid.textContent=''
+ for(let t of tiles){
+ let el=document.createElement('button');el.className='tile '+t.id+(t.w===4?' wide':'')
+ el.setAttribute('aria-label',types[t.id].title)
+ Object.assign(el.style,{left:t.x*xstep+5+'px',top:t.y*ystep+5+'px',width:t.w*xstep-10+'px',height:t.h*ystep-10+'px'})
+ el.innerHTML=t.id==='clock'?'<b></b><small></small>':'<svg viewBox="0 0 44 44" fill="none" stroke="#95f2cf" stroke-width="3" stroke-linecap="round"><circle cx="22" cy="22" r="19"/><path d="M14 22H30M22 14V30"/></svg><small>点击计数</small>'
+ el.onpointerdown=e=>begin(e,t,el);el.onclick=e=>{if(!e.detail)go(t.id)}
+ grid.appendChild(el)
+ }update()
+}
+function go(id){closePanel();location.href='https://action.lb.invalid/'+id}
+function closePanel(){veil.hidden=true;document.body.style.overflow=''}
+function sheet(title,nav=false){
+ veil.hidden=false;document.body.style.overflow='hidden';panel.className=nav?'nav':''
+ panel.innerHTML='<button class=close aria-label="关闭">×</button><h2>'+title+'</h2>';bind(panel.firstChild,closePanel)
+}
+function bind(b,fn){let down=false;b.onpointerdown=()=>down=true;b.onpointercancel=()=>down=false;b.onpointerup=e=>{if(down){down=false;fn()}};b.onclick=e=>{if(!e.detail)fn()}}
+function row(title,sub,fn){let b=document.createElement('button');b.innerHTML=title+'<span>'+sub+'</span>';bind(b,fn);panel.appendChild(b)}
+function picker(t){
+ sheet(t?'编辑小组件':'添加小组件')
+ for(let id of Object.keys(types)){
+ if(t&&id!==t.id)continue
+ let a=types[id],h=document.createElement('h3');h.textContent=a.title;panel.appendChild(h)
+ for(let [w,h] of a.sizes)row(id==='clock'?(w===4?'横向时钟':h===2?'方形时钟':'数字时钟'):(w===1?'游戏图标':'游戏卡片'),w+' × '+h,()=>{
+ let o=t||{id};o.w=w;o.h=h;if(!t||!free(o,o.x,o.y))place(o);if(!t)tiles.push(o);closePanel();save();grid.children[tiles.indexOf(o)].scrollIntoView({block:'nearest'})
+ })
+ }
+ if(t)row('从桌面移除','保留存档',()=>{tiles.splice(tiles.indexOf(t),1);closePanel();save()})
+ else row('桌面菜单','›',menu)
+}
+function menu(){
+ sheet('LB 桌面',true)
+ let info=document.createElement('div');info.style.cssText='color:#94f1ca;font-size:14px;margin:-8px 0 24px';info.textContent='桌面 0.1.1 · 已添加 '+tiles.length+' 个组件';panel.appendChild(info)
+ row('时钟','打开',()=>go('clock'));row('点击计数','打开',()=>go('tap'))
+ row('添加小组件','＋',()=>picker());row('版本与更新','›',()=>go('settings'))
+ row('只读令牌','›',()=>go('token'))
+ let h=document.createElement('h3');h.textContent='长按组件可编辑，按住拖动可调整位置。';panel.appendChild(h)
+}
+$('plus').onclick=()=>picker();veil.onpointerdown=e=>{if(e.target===veil)closePanel()}
+function begin(e,t,el){
+ if(!e.isPrimary||!veil.hidden)return
+ let g=gesture={t,el,x:e.clientX,y:e.clientY,sy:scrollY}
+ if(t)timer=setTimeout(()=>{
+ if(gesture!==g)return;g.drag=true;document.body.classList.add('dragging');el.classList.add('moving');$('trash').hidden=false
+ },450)
+}
+grid.onpointerdown=e=>{if(e.target===grid)begin(e)}
+document.oncontextmenu=e=>e.preventDefault()
+function end(){clearTimeout(timer);gesture=null;document.body.classList.remove('dragging');$('trash').hidden=true}
+document.addEventListener('touchmove',e=>{if(gesture&&gesture.drag&&e.cancelable)e.preventDefault()},{passive:false})
+document.onpointermove=e=>{
+ let g=gesture;if(!g||!e.isPrimary)return
+ let dx=e.clientX-g.x,dy=e.clientY-g.y
+ if(g.drag){
+ if(Math.abs(dx)+Math.abs(dy)>7)g.moved=true
+ if(e.clientY<40)scrollBy(0,-14)
+ if(e.clientY>innerHeight-85&&e.clientY<innerHeight-60)scrollBy(0,14)
+ g.el.style.transform='translate('+dx+'px,'+(dy+scrollY-g.sy)+'px)';return
+ }
+ if(dx>58&&dx>Math.abs(dy)*1.6&&(!g.t||g.x<48)){end();menu();return}
+ if(Math.abs(dx)+Math.abs(dy)>10){clearTimeout(timer);g.cancel=true}
+}
+document.onpointercancel=()=>{end();render()}
+document.onpointerup=e=>{
+ let g=gesture;if(!g||!e.isPrimary)return;end()
+ if(!g.t)return
+ if(!g.drag){if(!g.cancel)go(g.t.id);return}
+ if(!g.moved){render();picker(g.t);return}
+ if(e.clientY>=innerHeight-60&&e.clientX>=innerWidth*.25&&e.clientX<=innerWidth*.75)tiles.splice(tiles.indexOf(g.t),1)
+ else{
+ let x=Math.max(0,Math.min(4-g.t.w,g.t.x+Math.round((e.clientX-g.x)/xstep))),y=Math.max(0,g.t.y+Math.round((e.clientY-g.y+scrollY-g.sy)/ystep))
+ if(free(g.t,x,y)){g.t.x=x;g.t.y=y}
+ }save()
+}
+window.onresize=render;window.onfocus=update;setInterval(update,1000);render()
+</script></html>
