@@ -31,10 +31,6 @@ jobs:
       - name: Build MPK
         run: |
           cd poc/mobile-release
-          if grep -q '"version": "0.1.0"' game/manifest.json; then
-            sed -i 's/0\.1\.0/0.1.1/g' game/manifest.json game/index.html
-            sed -i 's/count += 1/count += 2/;s/#38bdf8/#69efb1/g;s/>TAP</>TAP +2</' game/index.html
-          fi
           python3 package.py ../../dist
 
       - name: Verify MPK archive and manifest
@@ -104,7 +100,7 @@ jobs:
               if not branch:
                   sys.exit('AtomGit requires an initialized branch')
               api('/releases', dict(tag_name=tag, name='Tap Counter POC '+tag,
-                  body='Test MPK from '+os.environ['GITHUB_SHA'], target_commitish=branch, release_status='pre'))
+                  body='LB1 '+pkg.name+' '+hashlib.sha256(pkg.read_bytes()).hexdigest(), target_commitish=branch, release_status='pre'))
               path = '/releases/'+tag
               files = [pkg, pathlib.Path(str(pkg)+'.sha256')]
               for f in files:
@@ -137,6 +133,15 @@ jobs:
                           sys.exit('Private download or content mismatch')
                       print('Private verified', f.name, hashlib.sha256(r.content).hexdigest())
                       blocked = True
+              for delay in (1, 4, 10):
+                  time.sleep(delay)
+                  entries = api('/releases', per_page=30)
+                  match = next((e for e in entries if e['tag_name']==tag), None)
+                  if match and {f.name for f in files} <= {a['name'] for a in match['assets']} and match['body'].strip()=='LB1 '+pkg.name+' '+hashlib.sha256(pkg.read_bytes()).hexdigest():
+                      print('Discovery verified', pkg.name)
+                      break
+              else:
+                  sys.exit('Release discovery failed')
               if blocked:
                   print('Private roundtrip verified')
           except Exception as e:
