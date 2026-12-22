@@ -142,7 +142,7 @@ jobs:
                   time.sleep(3)
               if not branch:
                   sys.exit('AtomGit requires an initialized branch')
-              api('/releases', dict(tag_name=tag, name='Tap Counter POC '+tag,
+              api('/releases', dict(tag_name=tag, name=pkg.stem+' '+tag,
                   body='LB1 '+pkg.name+' '+hashlib.sha256(pkg.read_bytes()).hexdigest(), target_commitish=branch, release_status='pre'))
               path = '/releases/'+tag
               files = [pkg, pathlib.Path(str(pkg)+'.sha256')]
