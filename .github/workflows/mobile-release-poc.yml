@@ -5,7 +5,8 @@ on:
     branches:
       - poc/atomgit-mobile-pipeline
     paths:
-      - "poc/mobile-release/**"
+      - "poc/mobile-release/game/**"
+      - "poc/mobile-release/package.py"
       - ".github/workflows/mobile-release-poc.yml"
   workflow_dispatch:
     inputs:
@@ -20,6 +21,8 @@ permissions:
 
 jobs:
   build-and-verify:
+    if: github.repository == 'suwaimao/lb' && github.ref == 'refs/heads/poc/atomgit-mobile-pipeline'
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -54,54 +57,59 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish to AtomGit Release
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_atomgit
+      - name: Publish test package and verify anonymous downloads
+        if: github.event_name == 'push' || inputs.publish_atomgit
         env:
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
-          GITHUB_SHA: ${{ github.sha }}
         run: |
-          set -euo pipefail
-          test -n "$ATOMGIT_TOKEN" || { echo "Missing repository secret ATOMGIT_TOKEN"; exit 1; }
-
-          PACKAGE="$(find dist -maxdepth 1 -name '*.mpk' -print -quit)"
-          SHA_FILE="$PACKAGE.sha256"
-          VERSION="$(python3 -c 'import json; print(json.load(open("dist/manifest.json"))["version"])')"
-          TAG="mobile-poc-v${VERSION}-${GITHUB_SHA::7}"
-          FILE_NAME="$(basename "$PACKAGE")"
-
-          CREATE_JSON="$(jq -n --arg tag "$TAG" --arg sha "$GITHUB_SHA" --arg version "$VERSION" \
-            '{tag_name:$tag,name:("Mobile POC "+$version),body:"Automated MPK delivery proof of concept.",target_commitish:$sha,release_status:"pre"}')"
-          TOKEN_QS="$(python3 -c 'import os,urllib.parse; print(urllib.parse.urlencode({"access_token":os.environ["ATOMGIT_TOKEN"]}))')"
-          curl --fail-with-body --silent --show-error \
-            -X POST "https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb/releases?$TOKEN_QS" \
-            -H "Content-Type: application/json" -H "Accept: application/json" \
-            -d "$CREATE_JSON" > release.json
-
-          UPLOAD_JSON="$(curl --fail-with-body --silent --show-error \
-            -G "https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb/releases/$TAG/upload_url" \
-            --data-urlencode "access_token=$ATOMGIT_TOKEN" \
-            --data-urlencode "file_name=$FILE_NAME")"
-          UPLOAD_URL="$(echo "$UPLOAD_JSON" | jq -r '.url')"
-          test -n "$UPLOAD_URL" && test "$UPLOAD_URL" != "null"
-
-          echo "$UPLOAD_JSON" | jq -r '.headers | to_entries[] | "\(.key): \(.value)"' > upload-headers.txt
-          CURL_HEADERS=()
-          while IFS= read -r header; do CURL_HEADERS+=(-H "$header"); done < upload-headers.txt
-
-          curl --fail-with-body --silent --show-error -X PUT "$UPLOAD_URL" \
-            "${CURL_HEADERS[@]}" --upload-file "$PACKAGE"
-
-          # Publish checksum as a second asset so a mobile client can verify the MPK.
-          CHECKSUM_NAME="$(basename "$SHA_FILE")"
-          CHECKSUM_JSON="$(curl --fail-with-body --silent --show-error \
-            -G "https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb/releases/$TAG/upload_url" \
-            --data-urlencode "access_token=$ATOMGIT_TOKEN" \
-            --data-urlencode "file_name=$CHECKSUM_NAME")"
-          CHECKSUM_URL="$(echo "$CHECKSUM_JSON" | jq -r '.url')"
-          echo "$CHECKSUM_JSON" | jq -r '.headers | to_entries[] | "\(.key): \(.value)"' > checksum-headers.txt
-          CURL_HEADERS=()
-          while IFS= read -r header; do CURL_HEADERS+=(-H "$header"); done < checksum-headers.txt
-          curl --fail-with-body --silent --show-error -X PUT "$CHECKSUM_URL" \
-            "${CURL_HEADERS[@]}" --upload-file "$SHA_FILE"
-
-          echo "Published $FILE_NAME to AtomGit tag $TAG"
+          python3 -u - <<'PY'
+          import hashlib, json, os, pathlib, re, sys, time
+          import requests
+          base = 'https://api.atomgit.com/api/v5/repos/Tsukumokawamomo/lb'
+          token = os.environ.pop('ATOMGIT_TOKEN', '').strip()
+          if not token:
+              sys.exit('Missing ATOMGIT_TOKEN')
+          pkg, = pathlib.Path('dist').glob('*.mpk')
+          if not re.fullmatch(r'poc\.tap-counter-\d+\.\d+\.\d+\.mpk', pkg.name):
+              sys.exit('Unexpected package')
+          tag = 'mobile-poc-' + os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT']
+          print('POC tag', tag)
+          def api(path='', body=None, **params):
+              r = requests.request('POST' if body else 'GET', base+path,
+                  params=dict(params, access_token=token), json=body, timeout=20, allow_redirects=False)
+              print('AtomGit', path or 'repo', r.status_code)
+              if not 200 <= r.status_code < 300:
+                  sys.exit('AtomGit API request rejected')
+              return r.json()
+          try:
+              repo = api()
+              branch = repo.get('default_branch')
+              if not branch:
+                  sys.exit('AtomGit requires an initialized branch')
+              api('/releases', dict(tag_name=tag, name='Tap Counter POC '+tag,
+                  body='Test MPK from '+os.environ['GITHUB_SHA'], target_commitish=branch, release_status='pre'))
+              path = '/releases/'+tag
+              files = [pkg, pathlib.Path(str(pkg)+'.sha256')]
+              for f in files:
+                  info = api(path+'/upload_url', file_name=f.name)
+                  if not info['url'].startswith('https://'):
+                      sys.exit('Invalid upload scheme')
+                  r = requests.put(info['url'], headers=info['headers'], data=f.read_bytes(),
+                                   allow_redirects=False, timeout=25)
+                  print('PUT', f.name, r.status_code)
+                  if not 200 <= r.status_code < 300:
+                      sys.exit('Upload failed')
+              for f in files:
+                  url = base+path+'/attach_files/'+f.name+'/download'
+                  for delay in (0, 3, 8):
+                      time.sleep(delay)
+                      r = requests.get(url, timeout=20)
+                      print('Anonymous GET', f.name, r.status_code, len(r.content))
+                      if r.status_code == 200 and r.content == f.read_bytes():
+                          print('Verified', url, hashlib.sha256(r.content).hexdigest())
+                          break
+                  else:
+                      sys.exit('Anonymous download or content mismatch')
+          except Exception as e:
+              sys.exit('Release check failed: '+type(e).__name__)
+          PY
