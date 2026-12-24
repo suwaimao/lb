@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "poc.tap-counter",
-  "name": "潮汐邮局",
-  "version": "0.2.0",
+  "name": "点击计数",
+  "version": "0.2.1",
   "runtime": "webview",
   "entry": "index.html",
   "orientation": "portrait",
