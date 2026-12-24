@@ -1,13 +1,10 @@
 {
   "schemaVersion": 1,
   "id": "poc.tap-counter",
-  "name": "Tap Counter POC",
-  "version": "0.1.3",
+  "name": "潮汐邮局",
+  "version": "0.2.0",
   "runtime": "webview",
   "entry": "index.html",
   "orientation": "portrait",
-  "permissions": [],
-  "files": {
-    "index.html": "sha256:generated-at-build"
-  }
+  "permissions": []
 }
